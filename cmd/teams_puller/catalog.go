@@ -92,8 +92,7 @@ func getJSON(ctx context.Context, client *http.Client, pageURL, token string, de
 }
 
 // applyCatalog приводит teams/players к снимку API одной транзакцией.
-// Пустой ответ не пишет ничего. Команды без игроков не добавляются;
-// если строка уже есть, она остаётся, а состав снимается.
+// Пустой ответ не пишет ничего. Команды сохраняются даже без игроков.
 // Команды, которых нет в ответе, удаляются вместе с подписками.
 func applyCatalog(ctx context.Context, db *sql.DB, teams []pandaScoreTeam) error {
 	if len(teams) == 0 {
@@ -123,7 +122,7 @@ func applyCatalog(ctx context.Context, db *sql.DB, teams []pandaScoreTeam) error
 	slog.Info("Применение каталога команд",
 		slog.Int("всего_команд", len(seen)),
 		slog.Int("с_составом", len(roster)),
-		slog.Int("без_состава_пропущено", len(seen)-len(roster)))
+		slog.Int("без_состава", len(seen)-len(roster)))
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -164,7 +163,8 @@ func applyCatalog(ctx context.Context, db *sql.DB, teams []pandaScoreTeam) error
 	}
 	defer playerStmt.Close()
 
-	for _, team := range roster {
+	for _, id := range seen {
+		team := byID[id]
 		if _, err := teamStmt.Exec(team.ID, team.Name); err != nil {
 			return fmt.Errorf("вставка команды %d: %w", team.ID, err)
 		}

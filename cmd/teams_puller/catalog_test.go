@@ -42,7 +42,7 @@ func TestApplyCatalogReplacesRosterAndDropsGoneTeams(t *testing.T) {
 
 	err := applyCatalog(context.Background(), db, []pandaScoreTeam{
 		{ID: 20, Name: "Stay", Players: []pandaScorePlayer{{ID: 202, Name: "new"}}},
-		{ID: 30, Name: "Empty"},
+		{ID: 30, Name: "Renamed"},
 		{ID: 40, Name: "NoRoster"},
 	})
 	if err != nil {
@@ -89,11 +89,11 @@ func TestApplyCatalogReplacesRosterAndDropsGoneTeams(t *testing.T) {
 		t.Fatalf("подписка на живую команду = %d", n)
 	}
 
-	if err := db.QueryRow(`SELECT COUNT(*) FROM teams WHERE id = 30`).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT name FROM teams WHERE id = 30`).Scan(&name); err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
-		t.Fatalf("команда без состава удалена")
+	if name != "Renamed" {
+		t.Fatalf("имя команды без состава = %q", name)
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM players WHERE team_id = 30`).Scan(&n); err != nil {
 		t.Fatal(err)
@@ -104,8 +104,8 @@ func TestApplyCatalogReplacesRosterAndDropsGoneTeams(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM teams WHERE id = 40`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("новая команда без состава попала в каталог")
+	if n != 1 {
+		t.Fatalf("новая команда без состава отсутствует в каталоге")
 	}
 }
 
