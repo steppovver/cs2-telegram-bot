@@ -302,11 +302,12 @@ func (s *Storage) GetScheduleMatches(userID int64, untilUnix int64, withTourname
 		FROM matches m
 		LEFT JOIN tournaments t ON t.id = m.tournament_id
 		WHERE `+userMatchFilter+` AND (
-			(m.begin_at <= ? AND m.status = 'running')
-			OR (m.begin_at > ? AND (? = 0 OR m.begin_at <= ?))
+			m.status = 'running'
+			OR (m.status IN ('not_started', 'postponed')
+				AND m.begin_at >= ? AND (? = 0 OR m.begin_at <= ?))
 		)
 		ORDER BY m.begin_at ASC
-	`, userID, boolInt(withTournaments), userID, nowUnix, nowUnix, untilUnix, untilUnix)
+	`, userID, boolInt(withTournaments), userID, nowUnix-24*60*60, untilUnix, untilUnix)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -325,7 +326,7 @@ func (s *Storage) GetScheduleMatches(userID int64, untilUnix int64, withTourname
 	}
 	s.FillStreamChannels(matches)
 	for _, m := range matches {
-		if m.Status == "running" && m.Time.Unix() <= nowUnix {
+		if m.Status == "running" {
 			live = append(live, m)
 		} else {
 			upcoming = append(upcoming, m)

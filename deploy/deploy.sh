@@ -1,5 +1,6 @@
 #!/bin/bash
-set -ex -o pipefail
+set +x
+set -e -o pipefail
 # Собирает .deb и ставит его на сервер через apt.
 # Корень проекта — родитель каталога скрипта.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

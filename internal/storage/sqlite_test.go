@@ -361,6 +361,9 @@ func TestGetScheduleMatchesUntil(t *testing.T) {
 	put(1, "running", now.Add(-time.Hour))
 	put(2, "not_started", now.Add(2*time.Hour))
 	put(3, "not_started", now.Add(48*time.Hour))
+	put(4, "not_started", now.Add(-2*time.Minute))
+	put(5, "postponed", now.Add(-25*time.Hour))
+	put(6, "finished", now.Add(-time.Minute))
 	put(2, "not_started", now.Add(2*time.Hour)) // путь UPDATE тоже сохраняет стадию
 
 	live, upcoming, err := s.GetScheduleMatches(1, 0, false)
@@ -370,7 +373,7 @@ func TestGetScheduleMatchesUntil(t *testing.T) {
 	if len(live) != 1 || live[0].ID != 1 {
 		t.Fatalf("live без until: %+v", live)
 	}
-	if len(upcoming) != 2 {
+	if len(upcoming) != 3 || upcoming[0].ID != 4 {
 		t.Fatalf("upcoming без until: %+v", upcoming)
 	}
 
@@ -381,8 +384,8 @@ func TestGetScheduleMatchesUntil(t *testing.T) {
 	if len(live) != 1 || live[0].ID != 1 {
 		t.Fatalf("live с until должен остаться: %+v", live)
 	}
-	if len(upcoming) != 1 || upcoming[0].ID != 2 {
-		t.Fatalf("upcoming с until: %+v, want только матч 2", upcoming)
+	if len(upcoming) != 2 || upcoming[0].ID != 4 || upcoming[1].ID != 2 {
+		t.Fatalf("upcoming с until: %+v, want матчи 4 и 2", upcoming)
 	}
 	if upcoming[0].Tournament != "EPL" || upcoming[0].NumberOfGames != 3 {
 		t.Errorf("поля турнира/BO: Tournament=%q NumberOfGames=%d", upcoming[0].Tournament, upcoming[0].NumberOfGames)
