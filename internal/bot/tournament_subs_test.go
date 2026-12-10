@@ -41,6 +41,12 @@ func TestMatchEventRecipients(t *testing.T) {
 	if err := st.Subscribe(3, 10, "Fav", true); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.Subscribe(1, 20, "Rival", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Subscribe(4, 20, "Rival", false); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SubscribeTournament(1, 500); err != nil {
 		t.Fatal(err)
 	}
@@ -57,10 +63,13 @@ func TestMatchEventRecipients(t *testing.T) {
 		ev    matchEvent
 		users []int64
 	}{
-		{"старт плей-офф: интересная, любимая и турнир без дублей", matchEvent{match: playoff, kind: eventStarted}, []int64{1, 2, 3}},
-		{"новый плей-офф матч: только любимая", matchEvent{match: playoff, kind: eventNew}, []int64{3}},
+		{"старт плей-офф", matchEvent{match: playoff, kind: eventStarted}, []int64{1, 2, 3, 4}},
+		{"новый матч плей-офф", matchEvent{match: playoff, kind: eventNew}, []int64{1, 2, 3, 4}},
+		{"определился соперник в плей-офф", matchEvent{match: playoff, kind: eventOpponent}, []int64{1, 2, 3, 4}},
 		{"смена времени: только любимая", matchEvent{match: playoff, kind: eventTimeChanged}, []int64{3}},
-		{"старт группового: интересная и любимая", matchEvent{match: group, kind: eventStarted}, []int64{1, 3}},
+		{"старт группового", matchEvent{match: group, kind: eventStarted}, []int64{1, 3, 4}},
+		{"новый групповой матч", matchEvent{match: group, kind: eventNew}, []int64{1, 3, 4}},
+		{"определился соперник в группе", matchEvent{match: group, kind: eventOpponent}, []int64{1, 3, 4}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,7 +157,7 @@ func TestTournamentsMenu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "уведомление о начале такого матча") {
+	if !strings.Contains(text, "о новом матче, определении или замене соперника и начале игры") {
 		t.Errorf("текст уведомлений: %q", text)
 	}
 	if strings.Contains(text, "Выключить уведомления") || strings.Contains(text, "Включить уведомления") {

@@ -67,9 +67,10 @@ type matchEvent struct {
 // postponed не даёт «новый матч»: иначе связка с CleanOldMatches повторяет
 // рассылку каждую минуту. finished — только в БД для кнопки 📊, без пуша.
 // Смена времени или соперника уходит как обычно. ok=false — событие не нужно.
-func classifyMatchUpdate(c domain.MatchChange, status string) (matchEventKind, bool) {
+func classifyMatchUpdate(c domain.MatchChange, match domain.Match) (matchEventKind, bool) {
+	status := match.Status
 	switch {
-	case status == "finished":
+	case match.TeamA == "TBD" || match.TeamB == "TBD" || status == "finished":
 		return 0, false
 	case c.IsNew && status == "postponed":
 		return 0, false
@@ -178,7 +179,7 @@ func (b *Bot) runPollerCycle(ctx context.Context, fallback time.Duration) time.D
 			finished++
 		}
 
-		if !change.Any() || match.TeamA == "TBD" || match.TeamB == "TBD" {
+		if !change.Any() {
 			continue
 		}
 
@@ -188,7 +189,7 @@ func (b *Bot) runPollerCycle(ctx context.Context, fallback time.Duration) time.D
 			continue
 		}
 
-		kind, ok := classifyMatchUpdate(change, match.Status)
+		kind, ok := classifyMatchUpdate(change, match)
 		if !ok {
 			continue
 		}
@@ -430,15 +431,16 @@ func (b *Bot) broadcastMatchEvents(ctx context.Context, events []matchEvent) {
 	}
 }
 
-// matchEventRecipients — кому слать событие. Любимые получают все события,
-// интересные — только старт. Подписчики турнира добавляются на старт плей-офф.
+// matchEventRecipients объединяет подписчиков команд и плей-офф турнира.
 func (b *Bot) matchEventRecipients(ev matchEvent) ([]domain.MatchFan, error) {
 	fans, err := b.storage.GetMatchFans(ev.match.TeamAID, ev.match.TeamBID)
 	if err != nil {
 		return nil, fmt.Errorf("подписчики команд: %w", err)
 	}
-	fans = fansForMatchEvent(ev.kind, fans)
-	if ev.kind != eventStarted || !ev.match.IsPlayoff || ev.match.TournamentID == 0 {
+	if ev.kind == eventTimeChanged {
+		return favoriteFans(fans), nil
+	}
+	if !ev.match.IsPlayoff || ev.match.TournamentID == 0 {
 		return fans, nil
 	}
 	tUsers, err := b.storage.GetUsersByTournamentID(ev.match.TournamentID)
@@ -458,12 +460,7 @@ func (b *Bot) matchEventRecipients(ev matchEvent) ([]domain.MatchFan, error) {
 	return fans, nil
 }
 
-// fansForMatchEvent оставляет интересных только на старте матча.
-// Любимая сторона в матче получает любое событие.
-func fansForMatchEvent(kind matchEventKind, fans []domain.MatchFan) []domain.MatchFan {
-	if kind == eventStarted {
-		return fans
-	}
+func favoriteFans(fans []domain.MatchFan) []domain.MatchFan {
 	out := make([]domain.MatchFan, 0, len(fans))
 	for _, f := range fans {
 		if f.HasFavorite() {

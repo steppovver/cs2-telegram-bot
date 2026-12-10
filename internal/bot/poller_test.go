@@ -33,7 +33,7 @@ func TestClassifyMatchUpdate(t *testing.T) {
 			kind, ok := classifyMatchUpdate(domain.MatchChange{
 				IsNew: tt.isNew, TimeChanged: tt.timeChanged, MinorTimeShift: tt.minorTimeShift,
 				TeamsChanged: tt.teamsChanged, StatusChanged: tt.statusChanged, OldStatus: tt.oldStatus,
-			}, tt.status)
+			}, domain.Match{Status: tt.status, TeamA: "A", TeamB: "B"})
 			if ok != tt.wantOK || (ok && kind != tt.wantKind) {
 				t.Fatalf("classifyMatchUpdate() = (%v, %v), want (%v, %v)", kind, ok, tt.wantKind, tt.wantOK)
 			}
@@ -41,20 +41,27 @@ func TestClassifyMatchUpdate(t *testing.T) {
 	}
 }
 
-func TestFansForMatchEvent(t *testing.T) {
-	fans := []domain.MatchFan{
-		{UserID: 1, FavoriteA: true},
-		{UserID: 2},
-		{UserID: 3, FavoriteB: true},
-	}
-	started := fansForMatchEvent(eventStarted, fans)
-	if len(started) != 3 {
-		t.Fatalf("start recipients = %d, want 3", len(started))
-	}
-	for _, kind := range []matchEventKind{eventNew, eventOpponent, eventTimeChanged} {
-		got := fansForMatchEvent(kind, fans)
-		if len(got) != 2 || !got[0].HasFavorite() || !got[1].HasFavorite() {
-			t.Fatalf("kind %d recipients = %+v, want only favorites", kind, got)
+func TestOpponentUpdates(t *testing.T) {
+	_, st := newTournamentTestBot(t)
+	match := domain.Match{ID: 1, TeamA: "A", TeamAID: 10, Time: time.Now().Add(time.Hour), Status: "not_started"}
+	for _, step := range []struct {
+		opponent string
+		id       int
+		wantPush bool
+	}{
+		{"TBD", 0, false},
+		{"B", 20, true},
+		{"B", 20, false},
+		{"C", 30, true},
+	} {
+		match.TeamB, match.TeamBID = step.opponent, step.id
+		change, err := st.ProcessMatch(match)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kind, ok := classifyMatchUpdate(change, match)
+		if ok != step.wantPush || (ok && kind != eventOpponent) {
+			t.Fatalf("opponent %s: kind=%v push=%v, want opponent push=%v", step.opponent, kind, ok, step.wantPush)
 		}
 	}
 }

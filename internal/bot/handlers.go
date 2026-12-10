@@ -100,8 +100,8 @@ func (b *Bot) handleSubscribe(c telebot.Context) error {
 func subscribeMenuText() string {
 	mins := int(subLevelGrace / time.Minute)
 	return fmt.Sprintf("Выбери команды.\n\n"+
-		"✅ интересная — только уведомление, что матч начался.\n"+
-		"⭐ любимая — новый матч, перенос, соперник, старт и напоминание за 5 минут.\n\n"+
+		"✅ интересная — новый матч, определение или замена соперника и старт.\n"+
+		"⭐ любимая — те же уведомления, а также перенос времени и напоминание за 5 минут.\n\n"+
 		"Клик по названию подписывает как на интересную. Второй клик в течение %d минут делает любимой. Клик по давней подписке снимает её.\n\n"+
 		"Не нашел нужную? Просто введи часть ее названия в чат — найду и предложу подписаться.", mins)
 }
@@ -240,7 +240,7 @@ func (b *Bot) handleToggleSub(c telebot.Context) error {
 	switch action {
 	case subClickInterest:
 		err = b.storage.Subscribe(userID, teamID, teamName, false)
-		toastMsg = fmt.Sprintf("%s — интересная: только старт", teamName)
+		toastMsg = fmt.Sprintf("%s — интересная: новый матч, соперник и старт", teamName)
 	case subClickFavorite:
 		err = b.storage.Subscribe(userID, teamID, teamName, true)
 		toastMsg = fmt.Sprintf("%s — любимая: все уведомления", teamName)
