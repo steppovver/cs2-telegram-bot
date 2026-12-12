@@ -19,9 +19,9 @@ func (b *Bot) loggingMiddleware(next telebot.HandlerFunc) telebot.HandlerFunc {
 		start := time.Now()
 		action := "message"
 		if c.Callback() != nil {
-			action = "callback: " + c.Callback().Data
+			action = "callback"
 		} else if c.Message() != nil {
-			action = "text: " + c.Message().Text
+			action = "text"
 		}
 
 		err := next(c)

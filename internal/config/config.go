@@ -65,18 +65,20 @@ type configFile struct {
 }
 
 func Load(path string) (*Config, error) {
-	file, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
 
 	var raw configFile
-	if err := json.NewDecoder(file).Decode(&raw); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
 	}
 
 	cfg := raw.Config
+	cfg.TelegramToken = strings.TrimSpace(cfg.TelegramToken)
+	cfg.PandaToken = strings.TrimSpace(cfg.PandaToken)
+	cfg.SearchBaseURL = strings.TrimSpace(cfg.SearchBaseURL)
 	if cfg.DBPath == "" {
 		cfg.DBPath = raw.BotDBPath
 	}
@@ -166,7 +168,7 @@ func ValidateWebhook(cfg *Config) error {
 		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
 			continue
 		default:
-			return fmt.Errorf("webhook_secret: недопустимый символ %q (только A-Za-z0-9_-)", r)
+			return fmt.Errorf("webhook_secret: недопустимый символ (только A-Za-z0-9_-)")
 		}
 	}
 	return nil

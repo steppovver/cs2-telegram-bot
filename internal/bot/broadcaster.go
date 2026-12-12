@@ -46,7 +46,7 @@ func (b *Bot) StartBroadcaster(ctx context.Context) {
 				}
 				if _, err := b.telebot.Send(telebot.ChatID(task.UserID), task.Text, telebot.ModeHTML, telebot.NoPreview); err != nil {
 					slog.Warn("Повторная отправка после FloodWait не удалась",
-						slog.Int64("user_id", task.UserID), slog.Any("error", err))
+						slog.Int64("user_id", task.UserID), slog.String("error", RedactToken(err, b.telebot.Token)))
 				}
 				return
 			}
@@ -59,11 +59,11 @@ func (b *Bot) StartBroadcaster(ctx context.Context) {
 						slog.Int64("user_id", task.UserID), slog.Any("error", derr))
 				} else {
 					slog.Info("Удален мертвый получатель",
-						slog.Int64("user_id", task.UserID), slog.String("reason", err.Error()))
+						slog.Int64("user_id", task.UserID), slog.String("reason", RedactToken(err, b.telebot.Token)))
 				}
 				return
 			}
-			slog.Warn("Ошибка отправки", slog.Int64("user_id", task.UserID), slog.Any("error", err))
+			slog.Warn("Ошибка отправки", slog.Int64("user_id", task.UserID), slog.String("error", RedactToken(err, b.telebot.Token)))
 		}
 	}
 

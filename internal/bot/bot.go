@@ -72,6 +72,8 @@ var (
 )
 
 type Bot struct {
+	handlers [8]chan func()
+
 	telebot      *telebot.Bot
 	storage      Storage
 	panda        PandaClient
@@ -145,7 +147,22 @@ func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInf
 }
 
 func (b *Bot) RegisterHandlers() {
-	b.telebot.Use(b.loggingMiddleware)
+	// Синхронный telebot передаёт работу ограниченному числу обработчиков.
+	// Один отправитель всегда попадает к одному работнику, в порядке приёма.
+	b.telebot.Use(func(next telebot.HandlerFunc) telebot.HandlerFunc {
+		return func(c telebot.Context) error {
+			var id uint64
+			if sender := c.Sender(); sender != nil {
+				id = uint64(sender.ID)
+			}
+			b.handlers[id%uint64(len(b.handlers))] <- func() {
+				if err := next(c); err != nil {
+					b.telebot.OnError(err, c)
+				}
+			}
+			return nil
+		}
+	}, b.loggingMiddleware)
 
 	b.telebot.Handle("/start", b.handleStart)
 	b.telebot.Handle("/version", b.handleVersion)
@@ -169,7 +186,21 @@ func (b *Bot) isAdmin(userID int64) bool {
 }
 
 func (b *Bot) Start() {
+	var wg sync.WaitGroup
+	for i := range b.handlers {
+		jobs := make(chan func())
+		b.handlers[i] = jobs
+		wg.Go(func() {
+			for handle := range jobs {
+				handle()
+			}
+		})
+	}
 	b.telebot.Start()
+	for _, jobs := range b.handlers {
+		close(jobs)
+	}
+	wg.Wait()
 }
 
 func (b *Bot) Stop() {

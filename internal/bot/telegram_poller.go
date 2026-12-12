@@ -31,7 +31,7 @@ func NewTelegramPoller(cfg *config.Config) (telebot.Poller, error) {
 	}
 	mode, _ := config.NormalizeTelegramMode(cfg.TelegramMode)
 	if mode != config.TelegramModeWebhook {
-		return &telebot.LongPoller{Timeout: 10 * time.Second}, nil
+		return longPoller{}, nil
 	}
 	return NewWebhookPoller(cfg.WebhookListen, cfg.WebhookPublicURL, cfg.WebhookSecret)
 }
@@ -43,13 +43,13 @@ func PrepareTelegramMode(tb *telebot.Bot, cfg *config.Config) {
 	if mode == config.TelegramModeWebhook {
 		slog.Info("Режим получения апдейтов Telegram",
 			slog.String("mode", mode),
-			slog.String("public_url", cfg.WebhookPublicURL),
+
 			slog.String("listen", cfg.WebhookListen),
 		)
 		return
 	}
 	if err := tb.RemoveWebhook(false); err != nil {
-		slog.Warn("Не удалось снять webhook перед polling", slog.String("error", redactToken(err, tb.Token)))
+		slog.Warn("Не удалось снять webhook перед polling", slog.String("error", RedactToken(err, tb.Token)))
 	}
 	slog.Info("Режим получения апдейтов Telegram", slog.String("mode", mode))
 }
@@ -72,6 +72,8 @@ func NewWebhookPoller(listen, publicURL, secret string) (*WebhookPoller, error) 
 	return &WebhookPoller{listener: ln, publicURL: publicURL, secret: secret}, nil
 }
 
+func (p *WebhookPoller) Close() error { return p.listener.Close() }
+
 // Addr — фактический адрес HTTP-сервера.
 func (p *WebhookPoller) Addr() string {
 	return p.listener.Addr().String()
@@ -80,7 +82,8 @@ func (p *WebhookPoller) Addr() string {
 // Poll реализует telebot.Poller. Канал stop закрывает сам telebot.Bot.
 func (p *WebhookPoller) Poll(b *telebot.Bot, dest chan telebot.Update, stop chan struct{}) {
 	srv := &http.Server{
-		Handler:           p.handler(dest, stop),
+		Handler:     p.handler(dest, stop),
+		ReadTimeout: 15 * time.Second, IdleTimeout: time.Minute,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	serveErr := make(chan error, 1)
@@ -92,6 +95,9 @@ func (p *WebhookPoller) Poll(b *telebot.Bot, dest chan telebot.Update, stop chan
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
 			slog.Warn("Ошибка остановки HTTP-сервера webhook", slog.Any("error", err))
+			if err := srv.Close(); err != nil {
+				slog.Warn("Закрытие webhook", "error", err)
+			}
 		}
 	}()
 
@@ -116,11 +122,11 @@ func (p *WebhookPoller) register(b *telebot.Bot, stop <-chan struct{}) bool {
 	for {
 		err := b.SetWebhook(wh)
 		if err == nil {
-			slog.Info("Webhook зарегистрирован", slog.String("public_url", p.publicURL))
+			slog.Info("Webhook зарегистрирован")
 			return true
 		}
 		slog.Error("Не удалось зарегистрировать webhook, повтор",
-			slog.String("error", redactToken(err, b.Token)),
+			slog.String("error", RedactToken(err, b.Token)),
 			slog.Duration("retry_in", webhookRetryDelay),
 		)
 		select {
@@ -151,6 +157,12 @@ func (p *WebhookPoller) handler(dest chan<- telebot.Update, stop <-chan struct{}
 			return
 		}
 
+		select {
+		case <-stop:
+			http.Error(w, "shutting down", http.StatusServiceUnavailable)
+			return
+		default:
+		}
 		// 503 на остановке: Telegram повторит доставку после рестарта.
 		select {
 		case dest <- upd:
@@ -162,9 +174,9 @@ func (p *WebhookPoller) handler(dest chan<- telebot.Update, stop <-chan struct{}
 	})
 }
 
-// redactToken убирает токен бота из текста ошибки: сетевые ошибки
+// RedactToken убирает токен бота из текста ошибки: сетевые ошибки
 // telebot содержат полный URL запроса вида /bot<token>/method.
-func redactToken(err error, token string) string {
+func RedactToken(err error, token string) string {
 	if err == nil {
 		return ""
 	}
