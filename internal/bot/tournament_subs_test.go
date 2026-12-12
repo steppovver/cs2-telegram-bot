@@ -60,16 +60,16 @@ func TestMatchEventRecipients(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		ev    matchEvent
+		ev    domain.MatchEvent
 		users []int64
 	}{
-		{"старт плей-офф", matchEvent{match: playoff, kind: eventStarted}, []int64{1, 2, 3, 4}},
-		{"новый матч плей-офф", matchEvent{match: playoff, kind: eventNew}, []int64{1, 2, 3, 4}},
-		{"определился соперник в плей-офф", matchEvent{match: playoff, kind: eventOpponent}, []int64{1, 2, 3, 4}},
-		{"смена времени: только любимая", matchEvent{match: playoff, kind: eventTimeChanged}, []int64{3}},
-		{"старт группового", matchEvent{match: group, kind: eventStarted}, []int64{1, 3, 4}},
-		{"новый групповой матч", matchEvent{match: group, kind: eventNew}, []int64{1, 3, 4}},
-		{"определился соперник в группе", matchEvent{match: group, kind: eventOpponent}, []int64{1, 3, 4}},
+		{"старт плей-офф", domain.MatchEvent{Match: playoff, Kind: domain.EventStarted}, []int64{1, 2, 3, 4}},
+		{"новый матч плей-офф", domain.MatchEvent{Match: playoff, Kind: domain.EventNew}, []int64{1, 2, 3, 4}},
+		{"определился соперник в плей-офф", domain.MatchEvent{Match: playoff, Kind: domain.EventOpponent}, []int64{1, 2, 3, 4}},
+		{"смена времени: только любимая", domain.MatchEvent{Match: playoff, Kind: domain.EventTimeChanged}, []int64{3}},
+		{"старт группового", domain.MatchEvent{Match: group, Kind: domain.EventStarted}, []int64{1, 3, 4}},
+		{"новый групповой матч", domain.MatchEvent{Match: group, Kind: domain.EventNew}, []int64{1, 3, 4}},
+		{"определился соперник в группе", domain.MatchEvent{Match: group, Kind: domain.EventOpponent}, []int64{1, 3, 4}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

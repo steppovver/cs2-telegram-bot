@@ -7,8 +7,6 @@ import (
 
 	"cs2bot/internal/config"
 	"cs2bot/internal/domain"
-	"cs2bot/internal/hltv"
-	"cs2bot/internal/youtube"
 
 	"gopkg.in/telebot.v3"
 )
@@ -96,8 +94,6 @@ type Bot struct {
 
 	digestHours []int
 
-	maxStreams int
-
 	// apiWarnMu защищает гистерезис запаса лимита и уведомление админам.
 	apiWarnMu         sync.Mutex
 	apiWarnAt         time.Time // последнее сообщение админам; throttle раз в час
@@ -112,15 +108,9 @@ type Bot struct {
 	pollPaceRestricted bool
 
 	admins map[int64]bool
-
-	// hltvResolver — воркер точных ссылок HLTV; nil = выключен.
-	hltvResolver *hltv.Resolver
-
-	// youtubeResolver — воркер имен YouTube-каналов через oEmbed; nil = выключен.
-	youtubeResolver *youtube.Resolver
 }
 
-func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInfo, digestPresetHours []int, adminIDs []int64, maxStreams int) *Bot {
+func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInfo, digestPresetHours []int, adminIDs []int64) *Bot {
 	menu := &telebot.ReplyMarkup{ResizeKeyboard: true, IsPersistent: true}
 	admins := make(map[int64]bool, len(adminIDs))
 	for _, id := range adminIDs {
@@ -132,7 +122,6 @@ func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInf
 		panda:          p,
 		defaultTeams:   defaultTeams,
 		digestHours:    config.NormalizeDigestHours(digestPresetHours),
-		maxStreams:     config.NormalizeMaxStreams(maxStreams),
 		admins:         admins,
 		awaitingHour:   make(map[int64]bool),
 		awaitingTZ:     make(map[int64]bool),

@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cs2bot/internal/message"
 	"fmt"
 	"html"
 	"log/slog"
@@ -145,7 +146,7 @@ func (b *Bot) buildScheduleView(userID int64) (string, error) {
 		return "Для ваших команд в ближайшее время игр не найдено.", nil
 	}
 	utcOffset, _ := b.storage.GetUserOffset(userID)
-	return formatMatchesMessage("", live, upcoming, subs, utcOffset, b.maxStreams), nil
+	return message.Schedule("", live, upcoming, subs, utcOffset), nil
 }
 
 func (b *Bot) handleTextSearch(c telebot.Context) error {
@@ -171,7 +172,7 @@ func (b *Bot) handleTextSearch(c telebot.Context) error {
 	subs, _ := b.storage.GetUserSubscriptions(c.Sender().ID)
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🔍 <b>Результаты поиска по \"%s\":</b>\n\n", html.EscapeString(query)))
+	sb.WriteString(fmt.Sprintf("🔍 <b>Результаты поиска по \"%s\":</b>\n\n", html.EscapeString(strings.Join(strings.Fields(query), " "))))
 
 	var teamsToDisplay []domain.TeamInfo
 	for _, t := range teams {
@@ -286,7 +287,7 @@ func (b *Bot) handleToggleSub(c telebot.Context) error {
 			markup.InlineKeyboard[i][j].Text = label
 		}
 	}
-	return c.Edit(c.Message().Text, markup, telebot.ModeHTML)
+	return c.Edit(markup)
 }
 
 func (b *Bot) buildTeamsKeyboard(actionPrefix string, teamsToDisplay []domain.TeamInfo, userSubs []domain.TeamInfo) *telebot.ReplyMarkup {
@@ -361,7 +362,7 @@ func parseTeamIDFromButton(btnData string) (int64, bool) {
 // Дополнительные opts (например, inline-меню) цепляются к последнему куску.
 func (b *Bot) sendChunked(c telebot.Context, text string, opts ...interface{}) error {
 	htmlMode := []interface{}{telebot.ModeHTML, telebot.NoPreview}
-	chunks := chunkLines(text, tgChunkLimit)
+	chunks := message.Chunks(text)
 	if len(chunks) == 1 {
 		return c.Send(chunks[0], append(htmlMode, opts...)...)
 	}

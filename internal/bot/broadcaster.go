@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"cs2bot/internal/message"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -111,7 +112,7 @@ func (b *Bot) StartBroadcaster(ctx context.Context) {
 // (какой матч/дайджест) — задача вызывающего.
 func (b *Bot) enqueueToUser(ctx context.Context, userID int64, texts ...string) (ok bool, dropped int) {
 	for _, text := range texts {
-		for _, chunk := range chunkLines(text, tgChunkLimit) {
+		for _, chunk := range message.Chunks(text) {
 			// Быстрая проверка отмены без блокировки воркера.
 			select {
 			case <-ctx.Done():

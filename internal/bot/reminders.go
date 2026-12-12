@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"cs2bot/internal/message"
 	"log/slog"
 	"time"
 )
@@ -34,8 +35,7 @@ func (b *Bot) runRemindersCycle(ctx context.Context) {
 		}
 
 		build := func(_ int, favA, favB bool) string {
-			return "🔥 <b>Матч начнется с минуты на минуту!</b>\n\n" +
-				formatMatchCard(match, pushTeam(match.TeamA, favA), pushTeam(match.TeamB, favB), true, nil)
+			return message.Reminder(match, favA, favB)
 		}
 
 		if !b.broadcastToFans(ctx, match, build) {

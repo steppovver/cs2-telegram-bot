@@ -85,7 +85,7 @@ func main() {
 		{Text: "start", Description: "Открыть главное меню"},
 	})
 
-	botApp := bot.New(tb, db, pandaClient, cfg.DefaultTeams, cfg.DigestPresetHours, cfg.AdminIDs, cfg.MaxStreams)
+	botApp := bot.New(tb, db, pandaClient, cfg.DefaultTeams, cfg.DigestPresetHours, cfg.AdminIDs)
 	botApp.RegisterHandlers()
 
 	searchProvider, ok := config.NormalizeSearchProvider(cfg.SearchProvider)
@@ -97,8 +97,8 @@ func main() {
 		slog.Error("Ошибка настройки поиска ссылок HLTV", slog.Any("error", err))
 		os.Exit(1)
 	}
-	botApp.SetHLTVResolver(hltv.NewResolver(db, hltvSearch))
-	botApp.SetYouTubeResolver(youtube.NewResolver(db, nil))
+	hltvResolver := hltv.NewResolver(db, hltvSearch)
+	youtubeResolver := youtube.NewResolver(db, nil)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -117,14 +117,14 @@ func main() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		botApp.StartHLTVResolver(ctx)
+		hltvResolver.Start(ctx)
 	}()
 
 	// Запускаем воркер резолва имен YouTube-каналов (oEmbed)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		botApp.StartYouTubeResolver(ctx)
+		youtubeResolver.Start(ctx)
 	}()
 
 	// Запускаем воркер напоминаний о матчах

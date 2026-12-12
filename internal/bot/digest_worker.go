@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"cs2bot/internal/message"
 	"log/slog"
 	"time"
 )
@@ -86,9 +87,9 @@ func (b *Bot) processDigestUser(ctx context.Context, userID int64, utcOffset int
 	}
 
 	subs, _ := b.storage.GetUserSubscriptions(userID)
-	text := formatMatchesMessage(
+	text := message.Schedule(
 		"⏰ <b>Дайджест на 24 часа:</b>",
-		live, upcoming, subs, utcOffset, b.maxStreams,
+		live, upcoming, subs, utcOffset,
 	)
 	ok, dropped := b.enqueueToUser(ctx, userID, text)
 	if !ok || dropped > 0 {

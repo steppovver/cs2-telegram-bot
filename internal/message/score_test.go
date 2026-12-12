@@ -1,4 +1,4 @@
-package bot
+package message
 
 import (
 	"strings"
@@ -87,7 +87,7 @@ func TestFormatScoreMessageSections(t *testing.T) {
 			Results: []domain.MatchResult{{TeamID: 3, Score: 2}, {TeamID: 4, Score: 0}},
 		},
 	}
-	got := formatScoreMessage(matches, nil, 3, false)
+	got := Score(matches, nil, 3, false)
 	if !strings.Contains(got, "🔴 <b>Сейчас идут:</b>") {
 		t.Fatalf("no running section: %q", got)
 	}
