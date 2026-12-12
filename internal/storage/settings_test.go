@@ -28,7 +28,7 @@ func TestOldReminderCannotMarkRescheduledMatch(t *testing.T) {
 	old := m
 	for _, delay := range []time.Duration{0, time.Minute} {
 		m.Time = old.Time.Add(delay)
-		if _, err := s.ProcessMatch(m); err != nil {
+		if _, err := s.ProcessMatch(t.Context(), m); err != nil {
 			t.Fatal(err)
 		}
 	}

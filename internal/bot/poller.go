@@ -125,7 +125,10 @@ func (b *Bot) runPollerCycle(ctx context.Context, fallback time.Duration) time.D
 	var events []domain.MatchEvent
 	var processed, finished int
 	for _, match := range matches {
-		change, err := b.storage.ProcessMatch(match)
+		if ctx.Err() != nil {
+			return delay
+		}
+		change, err := b.storage.ProcessMatch(ctx, match)
 		if err != nil {
 			slog.Error("Ошибка сохранения матча", slog.Int("match_id", match.ID), slog.Any("error", err))
 			continue
@@ -156,12 +159,15 @@ func (b *Bot) runPollerCycle(ctx context.Context, fallback time.Duration) time.D
 		})
 	}
 
+	if ctx.Err() != nil {
+		return delay
+	}
 	if len(events) > 0 {
 		b.broadcastMatchEvents(ctx, events)
 	}
 
 	if seriesOK {
-		b.storage.CleanStaleRunningMatches(apiMatchIDs)
+		b.storage.CleanStaleRunningMatches(ctx, apiMatchIDs)
 	}
 	b.storage.CleanOldMatches()
 	b.storage.CleanFinishedTournaments()

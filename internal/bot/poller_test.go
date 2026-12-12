@@ -54,7 +54,7 @@ func TestOpponentUpdates(t *testing.T) {
 		{"C", 30, true},
 	} {
 		match.TeamB, match.TeamBID = step.opponent, step.id
-		change, err := st.ProcessMatch(match)
+		change, err := st.ProcessMatch(t.Context(), match)
 		if err != nil {
 			t.Fatal(err)
 		}

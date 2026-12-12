@@ -107,7 +107,7 @@ func TestBuildScheduleViewTournaments(t *testing.T) {
 		{ID: 2, TeamA: "Nemiga", TeamB: "FURIA", TeamAID: 30, TeamBID: 40, Time: now.Add(2 * time.Hour), Status: "not_started",
 			TournamentID: 500, Tournament: "PGL Masters Bucharest 2026", TournamentEndAt: now.Add(48 * time.Hour), IsPlayoff: true},
 	} {
-		if _, err := st.ProcessMatch(m); err != nil {
+		if _, err := st.ProcessMatch(t.Context(), m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,7 +142,7 @@ func TestTournamentsMenu(t *testing.T) {
 	if err := st.Subscribe(1, 10, "Fan", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ProcessMatch(domain.Match{
+	if _, err := st.ProcessMatch(t.Context(), domain.Match{
 		ID: 1, TeamA: "Fan", TeamB: "Rival", TeamAID: 10, TeamBID: 20, Time: time.Now(), Status: "finished",
 		TournamentID: 500, Tournament: "PGL Masters Bucharest 2026",
 		TournamentBeginAt: time.Now().Add(-24 * time.Hour), TournamentEndAt: time.Now().Add(24 * time.Hour),
