@@ -21,7 +21,7 @@ type Storage interface {
 	ProcessMatch(m domain.Match) (domain.MatchChange, error)
 	GetUpcomingMatches(ctx context.Context) ([]domain.Match, error)
 	DeleteMatch(ctx context.Context, id int) error
-	MarkMatchAsNotified(matchID int) error
+	MarkMatchAsNotified(ctx context.Context, match domain.Match) error
 	CleanOldMatches()
 	CleanStaleRunningMatches(apiMatchIDs map[int]bool)
 	Subscribe(userID, teamID int64, teamName string, favorite bool) error

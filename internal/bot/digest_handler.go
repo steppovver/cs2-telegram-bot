@@ -81,14 +81,9 @@ func (b *Bot) handleDigestCallback(c telebot.Context) error {
 				off = minUTCOffset
 			}
 		}
-		// Сохраняем wall-time: сдвигаем хранимый UTC-час заодно с поясом.
-		newHourUTC := wantUTCHour(wall, off)
+		// SetUserOffset сохраняет местный час в той же транзакции.
 		if err := b.storage.SetUserOffset(userID, off); err != nil {
 			slog.Error("Ошибка изменения пояса", slog.Int64("user_id", userID), slog.Any("error", err))
-			return c.Respond(&telebot.CallbackResponse{Text: "Не удалось сохранить."})
-		}
-		if err := b.storage.SetDigestHour(userID, newHourUTC); err != nil {
-			slog.Error("Ошибка сдвига часа дайджеста", slog.Int64("user_id", userID), slog.Any("error", err))
 			return c.Respond(&telebot.CallbackResponse{Text: "Не удалось сохранить."})
 		}
 		_ = c.Respond(&telebot.CallbackResponse{Text: fmt.Sprintf("Часовой пояс: UTC%+d", off)})
@@ -285,20 +280,11 @@ func (b *Bot) consumeTZInput(c telebot.Context) bool {
 		b.awaitingTZMu.Unlock()
 		return true
 	}
-	// Сохраняем wall-time: сдвигаем хранимый UTC-час заодно с поясом.
+	// SetUserOffset сохраняет местный час в той же транзакции.
 	wall := wallHour(settings.HourUTC, settings.UtcOffset)
-	newHourUTC := wantUTCHour(wall, off)
 
 	if err := b.storage.SetUserOffset(userID, off); err != nil {
 		slog.Error("Ошибка изменения пояса", slog.Int64("user_id", userID), slog.Any("error", err))
-		_ = c.Send("Не удалось сохранить. Попробуйте позже.", b.mainMenu, telebot.NoPreview)
-		b.awaitingTZMu.Lock()
-		delete(b.awaitingTZ, userID)
-		b.awaitingTZMu.Unlock()
-		return true
-	}
-	if err := b.storage.SetDigestHour(userID, newHourUTC); err != nil {
-		slog.Error("Ошибка сдвига часа дайджеста", slog.Int64("user_id", userID), slog.Any("error", err))
 		_ = c.Send("Не удалось сохранить. Попробуйте позже.", b.mainMenu, telebot.NoPreview)
 		b.awaitingTZMu.Lock()
 		delete(b.awaitingTZ, userID)

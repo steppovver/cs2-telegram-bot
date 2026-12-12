@@ -68,6 +68,7 @@ func (b *Bot) processDigestUser(ctx context.Context, userID int64, utcOffset int
 	hasTournaments, err := b.storage.HasTournamentSubscriptions(userID)
 	if err != nil {
 		slog.Error("Ошибка проверки подписок на турниры", slog.Int64("user_id", userID), slog.Any("error", err))
+		return false
 	}
 	live, upcoming, err := b.storage.GetScheduleMatches(userID, until.Unix(), hasTournaments)
 	if err != nil {
@@ -86,7 +87,11 @@ func (b *Bot) processDigestUser(ctx context.Context, userID int64, utcOffset int
 		return false
 	}
 
-	subs, _ := b.storage.GetUserSubscriptions(userID)
+	subs, err := b.storage.GetUserSubscriptions(userID)
+	if err != nil {
+		slog.Error("Подписки для дайджеста", "user_id", userID, "error", err)
+		return false
+	}
 	text := message.Schedule(
 		"⏰ <b>Дайджест на 24 часа:</b>",
 		live, upcoming, subs, utcOffset,

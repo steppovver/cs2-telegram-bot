@@ -44,7 +44,7 @@ func (b *Bot) runRemindersCycle(ctx context.Context) {
 			continue
 		}
 
-		if err := b.storage.MarkMatchAsNotified(match.ID); err != nil {
+		if err := b.storage.MarkMatchAsNotified(ctx, match); err != nil {
 			slog.Error("Ошибка отметки матча как уведомленного", slog.Int("match_id", match.ID), slog.Any("error", err))
 			continue
 		}

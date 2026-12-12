@@ -317,7 +317,7 @@ func (s *Storage) GetScheduleMatches(userID int64, untilUnix int64, withTourname
 	for rows.Next() {
 		m, err := scanMatchRow(rows)
 		if err != nil {
-			continue
+			return nil, nil, fmt.Errorf("чтение матча: %w", err)
 		}
 		matches = append(matches, m)
 	}
@@ -356,7 +356,7 @@ func (s *Storage) GetScoreMatches(userID int64, withTournaments bool) ([]domain.
 	for rows.Next() {
 		m, err := scanMatchRow(rows)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("чтение матча: %w", err)
 		}
 		matches = append(matches, m)
 	}
@@ -586,7 +586,7 @@ func (s *Storage) GetMatchesForReminder() ([]domain.Match, error) {
 		SELECT `+matchSelectCols+`
 		FROM matches m
 		LEFT JOIN tournaments t ON t.id = m.tournament_id
-		WHERE m.begin_at > ? AND m.begin_at <= ? AND m.notified = 0
+		WHERE m.begin_at > ? AND m.begin_at <= ? AND m.notified = 0 AND m.status IN ('not_started','postponed')
 	`, now, fiveMinsLater)
 	if err != nil {
 		return nil, err
@@ -597,7 +597,7 @@ func (s *Storage) GetMatchesForReminder() ([]domain.Match, error) {
 	for rows.Next() {
 		m, err := scanMatchRow(rows)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("чтение матча: %w", err)
 		}
 		matches = append(matches, m)
 	}
@@ -608,7 +608,7 @@ func (s *Storage) GetMatchesForReminder() ([]domain.Match, error) {
 	return matches, nil
 }
 
-func (s *Storage) MarkMatchAsNotified(matchID int) error {
-	_, err := s.db.Exec(`UPDATE matches SET notified = 1 WHERE id = ?`, matchID)
+func (s *Storage) MarkMatchAsNotified(ctx context.Context, match domain.Match) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE matches SET notified = 1 WHERE id = ? AND begin_at = ?`, match.ID, match.Time.Unix())
 	return err
 }
