@@ -1,32 +1,15 @@
-package main
+package storage
 
 import (
 	"context"
-	"database/sql"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
-	"sync/atomic"
 	"testing"
 
-	"cs2bot/internal/storage"
+	"cs2bot/internal/domain"
 )
 
-func openPullerDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := storage.Open(filepath.Join(t.TempDir(), "teams.db"))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := storage.InitSchema(db); err != nil {
-		t.Fatalf("InitSchema: %v", err)
-	}
-	return db
-}
-
 func TestApplyCatalogReplacesRosterAndDropsGoneTeams(t *testing.T) {
-	db := openPullerDB(t)
+	s := openTestStorage(t)
+	db := s.db
 	if _, err := db.Exec(`INSERT INTO users (id) VALUES (1)`); err != nil {
 		t.Fatalf("user: %v", err)
 	}
@@ -40,8 +23,8 @@ func TestApplyCatalogReplacesRosterAndDropsGoneTeams(t *testing.T) {
 		t.Fatalf("subs: %v", err)
 	}
 
-	err := applyCatalog(context.Background(), db, []pandaScoreTeam{
-		{ID: 20, Name: "Stay", Players: []pandaScorePlayer{{ID: 202, Name: "new"}}},
+	err := s.ApplyCatalog(context.Background(), []domain.CatalogTeam{
+		{ID: 20, Name: "Stay", Players: []domain.CatalogPlayer{{ID: 202, Name: "new"}}},
 		{ID: 30, Name: "Renamed"},
 		{ID: 40, Name: "NoRoster"},
 	})
@@ -110,11 +93,12 @@ func TestApplyCatalogReplacesRosterAndDropsGoneTeams(t *testing.T) {
 }
 
 func TestApplyCatalogEmptyDoesNotWrite(t *testing.T) {
-	db := openPullerDB(t)
+	s := openTestStorage(t)
+	db := s.db
 	if _, err := db.Exec(`INSERT INTO teams (id, name) VALUES (1, 'Keep')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := applyCatalog(context.Background(), db, nil); err == nil {
+	if err := s.ApplyCatalog(context.Background(), nil); err == nil {
 		t.Fatal("пустой каталог должен быть ошибкой")
 	}
 	var name string
@@ -126,43 +110,16 @@ func TestApplyCatalogEmptyDoesNotWrite(t *testing.T) {
 	}
 }
 
-func TestGetJSONRetriesServerError(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hits.Add(1) == 1 {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"id":1,"name":"A","players":[{"id":2,"name":"p"}]}]`))
-	}))
-	defer srv.Close()
-
-	var got []pandaScoreTeam
-	if err := getJSON(context.Background(), srv.Client(), srv.URL, "token", &got); err != nil {
-		t.Fatalf("getJSON: %v", err)
+func TestCatalogRejectsPartialData(t *testing.T) {
+	s := openTestStorage(t)
+	if err := s.Subscribe(1, 1, "Keep", true); err != nil {
+		t.Fatal(err)
 	}
-	if hits.Load() != 2 {
-		t.Fatalf("запросов = %d, want 2", hits.Load())
+	if err := s.ApplyCatalog(t.Context(), []domain.CatalogTeam{{ID: 2, Name: "New"}, {ID: 3}}); err == nil {
+		t.Fatal("принят неполный каталог")
 	}
-	if len(got) != 1 || got[0].Name != "A" || len(got[0].Players) != 1 {
-		t.Fatalf("ответ = %+v", got)
-	}
-}
-
-func TestGetJSONClientErrorNoRetry(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer srv.Close()
-
-	var got []pandaScoreTeam
-	if err := getJSON(context.Background(), srv.Client(), srv.URL, "token", &got); err == nil {
-		t.Fatal("ожидалась ошибка 400")
-	}
-	if hits.Load() != 1 {
-		t.Fatalf("запросов = %d, want 1", hits.Load())
+	subs, err := s.GetUserSubscriptions(1)
+	if err != nil || len(subs) != 1 || subs[0].ID != 1 {
+		t.Fatal(subs, err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -65,5 +66,27 @@ func TestFetchMatchByID(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPageLinkWithMultipleTeams(t *testing.T) {
+	const next = "https://api.pandascore.co/csgo/matches?filter[opponent_id]=1,2&page=2"
+	if got := parseNextLink("<" + next + ">; rel=\"next\", <other>; rel=\"last\""); got != next {
+		t.Fatal(got)
+	}
+}
+
+func TestRepeatedMatchPage(t *testing.T) {
+	c := NewClient("", 1000)
+	calls := 0
+	c.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls > 1 {
+			t.Fatal("повторный запрос")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[{}]")), Header: http.Header{"Link": {"<" + r.URL.String() + ">; rel=\"next\""}}}, nil
+	})
+	if _, err := c.FetchMatchesByTeamIDs(t.Context(), []string{"1"}, time.Time{}); err == nil {
+		t.Fatal("зацикленная пагинация")
 	}
 }
