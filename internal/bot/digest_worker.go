@@ -16,7 +16,8 @@ func (b *Bot) StartDailyDigest(ctx context.Context) {
 		case <-ctx.Done():
 			slog.Info("Воркер дайджеста завершил работу")
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			b.expireInputs(now)
 			b.runDigestCycle(ctx)
 		}
 	}

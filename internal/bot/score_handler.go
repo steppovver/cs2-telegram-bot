@@ -43,6 +43,9 @@ func (b *Bot) buildScoreView(userID int64) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("матчи со счетом: %w", err)
 	}
-	utcOffset, _ := b.storage.GetUserOffset(userID)
+	utcOffset, err := b.storage.GetUserOffset(userID)
+	if err != nil {
+		return "", fmt.Errorf("часовой пояс: %w", err)
+	}
 	return message.Score(matches, subs, utcOffset, hasTournaments), nil
 }

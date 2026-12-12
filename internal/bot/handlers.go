@@ -145,19 +145,19 @@ func (b *Bot) buildScheduleView(userID int64) (string, error) {
 		}
 		return "Для ваших команд в ближайшее время игр не найдено.", nil
 	}
-	utcOffset, _ := b.storage.GetUserOffset(userID)
+	utcOffset, err := b.storage.GetUserOffset(userID)
+	if err != nil {
+		return "", fmt.Errorf("часовой пояс: %w", err)
+	}
 	return message.Schedule("", live, upcoming, subs, utcOffset), nil
 }
 
 func (b *Bot) handleTextSearch(c telebot.Context) error {
-	if b.consumeTZInput(c) {
-		return nil
-	}
-	if b.consumeHourInput(c) {
-		return nil
-	}
 	if c.Message() == nil || c.Sender() == nil {
 		return nil
+	}
+	if kind := b.pendingInput(c.Sender().ID); kind != inputNone {
+		return b.saveDigestInput(c, kind)
 	}
 	query := strings.TrimSpace(c.Message().Text)
 	if len([]rune(query)) < 2 {
@@ -165,11 +165,19 @@ func (b *Bot) handleTextSearch(c telebot.Context) error {
 	}
 
 	teams, err := b.storage.SearchTeams(query)
-	if err != nil || len(teams) == 0 {
+	if err != nil {
+		slog.Error("Поиск команд", "error", err)
+		return c.Send("Ошибка поиска команд.", b.mainMenu, telebot.NoPreview)
+	}
+	if len(teams) == 0 {
 		return c.Send("Команды не найдены.", b.mainMenu, telebot.NoPreview)
 	}
 
-	subs, _ := b.storage.GetUserSubscriptions(c.Sender().ID)
+	subs, err := b.storage.GetUserSubscriptions(c.Sender().ID)
+	if err != nil {
+		slog.Error("Подписки при поиске", "error", err)
+		return c.Send("Не удалось загрузить подписки.", b.mainMenu, telebot.NoPreview)
+	}
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("🔍 <b>Результаты поиска по \"%s\":</b>\n\n", html.EscapeString(strings.Join(strings.Fields(query), " "))))
