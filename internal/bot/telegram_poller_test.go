@@ -207,8 +207,8 @@ func TestNewTelegramPoller(t *testing.T) {
 	if err != nil {
 		t.Fatalf("polling: %v", err)
 	}
-	if _, ok := p.(*telebot.LongPoller); !ok {
-		t.Fatalf("polling: got %T, want *telebot.LongPoller", p)
+	if _, ok := p.(longPoller); !ok {
+		t.Fatalf("polling: got %T, want longPoller", p)
 	}
 
 	if _, err := NewTelegramPoller(&config.Config{TelegramMode: "push"}); err == nil {
@@ -236,14 +236,38 @@ func TestNewTelegramPoller(t *testing.T) {
 
 func TestRedactToken(t *testing.T) {
 	err := errors.New(`Post "https://api.telegram.org/bot123:abc/setWebhook": dial tcp: timeout`)
-	got := redactToken(err, "123:abc")
+	got := RedactToken(err, "123:abc")
 	if strings.Contains(got, "123:abc") {
 		t.Fatalf("token not redacted: %s", got)
 	}
 	if !strings.Contains(got, "<redacted>") {
 		t.Fatalf("missing marker: %s", got)
 	}
-	if redactToken(nil, "x") != "" {
+	if RedactToken(nil, "x") != "" {
 		t.Fatal("nil error should give empty string")
+	}
+}
+
+func TestLongPollStopWhenDestinationFull(t *testing.T) {
+	called := make(chan struct{})
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"ok":true,"result":[{"update_id":42}]}`)
+		close(called)
+	}))
+	defer api.Close()
+	p := longPoller{}
+	tb := newTestTelebot(t, api.URL, p)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { p.Poll(tb, make(chan telebot.Update), stop); close(done) }()
+	select {
+	case <-called:
+	case <-time.After(time.Second):
+		t.Fatal("нет запроса")
+	}
+	close(stop)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("зависание polling")
 	}
 }

@@ -13,7 +13,7 @@ func putTournamentMatch(t *testing.T, s *Storage, m domain.Match) {
 	if m.Tournament == "" {
 		m.Tournament = "Tournament"
 	}
-	if _, err := s.ProcessMatch(m); err != nil {
+	if _, err := s.ProcessMatch(t.Context(), m); err != nil {
 		t.Fatalf("ProcessMatch(%d): %v", m.ID, err)
 	}
 }

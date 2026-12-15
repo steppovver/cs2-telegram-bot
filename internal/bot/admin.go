@@ -46,7 +46,7 @@ func (b *Bot) pollPaceSnapshot() pollPaceSnapshot {
 
 // apiUsageLine форматирует использование REST API.
 // remaining — правда от сервера (заголовок X-Rate-Limit-Remaining), used —
-// запросы этого процесса с запуска (рестарты и teams_puller мимо счетчика,
+// запросы этого процесса за текущий UTC-час (рестарты и teams_puller мимо счетчика,
 // поэтому used + remaining может не сходиться с limit).
 // Режим опроса добавляем только когда остаток известен и поллер уже посчитал паузу.
 func apiUsageLine(used, remaining, limit int, pace pollPaceSnapshot) string {
@@ -54,10 +54,10 @@ func apiUsageLine(used, remaining, limit int, pace pollPaceSnapshot) string {
 		return "📡 API: лимит не задан"
 	}
 	if remaining < 0 {
-		return fmt.Sprintf("📡 API: остаток н/д (лимит %d), ботом с запуска: %d", limit, used)
+		return fmt.Sprintf("📡 API: остаток н/д (лимит %d), ботом за текущий UTC-час: %d", limit, used)
 	}
 	pct := remaining * 100 / limit
-	line := fmt.Sprintf("📡 API: остаток %d/%d (%d%%), ботом с запуска: %d", remaining, limit, pct, used)
+	line := fmt.Sprintf("📡 API: остаток %d/%d (%d%%), ботом за текущий UTC-час: %d", remaining, limit, pct, used)
 	if !pace.known {
 		return line
 	}

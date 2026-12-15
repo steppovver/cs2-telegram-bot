@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,6 +60,9 @@ func NewClient(apiKey string, rateLimit int) *Client {
 func (c *Client) APIUsage() (used, remaining, limit int) {
 	c.statsMu.Lock()
 	defer c.statsMu.Unlock()
+	if c.statsHour != time.Now().UTC().Format("2006-01-02-15") {
+		return 0, -1, c.rateLimit
+	}
 	return c.statsUsed, c.statsRemaining, c.rateLimit
 }
 
@@ -173,7 +176,7 @@ func (c *Client) FetchMatchByID(ctx context.Context, id int) (*domain.Match, err
 		return nil, fmt.Errorf("получение матча %d: HTTP %d", id, resp.StatusCode)
 	}
 	var pm pandaMatch
-	if err := json.NewDecoder(resp.Body).Decode(&pm); err != nil {
+	if err := decodeResponse(resp.Body, &pm); err != nil {
 		return nil, fmt.Errorf("разбор матча %d: %w", id, err)
 	}
 	if pm.ID != id {
@@ -218,14 +221,23 @@ func (c *Client) queryMatches(ctx context.Context, q matchesQuery) ([]domain.Mat
 }
 
 // queryChunk листает страницы одного чанка, складывая матчи в merged.
-// Навигация — по ссылке rel="next" из Link-заголовка; короткая страница
-// и выход за окно Since — страховки на случай отсутствия линка.
+// Навигация — по ссылке rel="next" из Link-заголовка; выход за окно Since
+// завершает обход независимо от наличия ссылки.
 func (c *Client) queryChunk(ctx context.Context, q matchesQuery, merged map[int]domain.Match) error {
 	nextURL := q.url(1)
+	visited := make(map[string]bool)
 	for page := 1; nextURL != ""; page++ {
-		pandaMatches, next, err := c.getMatchPage(ctx, nextURL, page)
+		if visited[nextURL] {
+			return fmt.Errorf("повтор страницы матчей %d", page)
+		}
+		visited[nextURL] = true
+		var pandaMatches []pandaMatch
+		next, err := c.getPage(ctx, nextURL, &pandaMatches)
 		if err != nil {
-			return err
+			return fmt.Errorf("страница матчей %d: %w", page, err)
+		}
+		if pandaMatches == nil {
+			return fmt.Errorf("страница %d: ожидался массив матчей", page)
 		}
 		// Пустой ответ — конец данных.
 		if len(pandaMatches) == 0 {
@@ -240,8 +252,12 @@ func (c *Client) queryChunk(ctx context.Context, q matchesQuery, merged map[int]
 				merged[m.ID] = m
 			}
 		}
-		if next == "" || len(pandaMatches) < matchesPerPage {
+		if next == "" {
 			return nil
+		}
+		u, err := url.Parse(next)
+		if err != nil || u.Scheme != "https" || u.Host != "api.pandascore.co" || u.User != nil {
+			return fmt.Errorf("некорректная ссылка следующей страницы")
 		}
 		nextURL = next
 
@@ -254,84 +270,14 @@ func (c *Client) queryChunk(ctx context.Context, q matchesQuery, merged map[int]
 	return nil
 }
 
-// getMatchPage выполняет GET готового URL страницы с ретраями, декодирует
-// матчи и возвращает ссылку rel="next" из Link-заголовка ("" если дальше
-// некуда). page нужен только для текстов ошибок.
-func (c *Client) getMatchPage(ctx context.Context, pageURL string, page int) ([]pandaMatch, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	req.Header.Set("Accept", "application/json")
-
-	var resp *http.Response
-	var doErr error
-	var requestSuccess bool
-
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		resp, doErr = c.httpClient.Do(req)
-
-		if doErr == nil {
-			c.noteResponse(resp)
-			if resp.StatusCode == http.StatusOK {
-				requestSuccess = true
-				break
-			}
-
-			if resp.StatusCode == http.StatusTooManyRequests {
-				slog.Warn("PandaScore 429: превышаем rate limit, ждем и повторяем",
-					slog.Int("attempt", attempt),
-					slog.Int("page", page))
-			}
-			if resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {
-				resp.Body.Close()
-				return nil, "", fmt.Errorf("API client error: %d", resp.StatusCode)
-			}
-			resp.Body.Close()
-		}
-
-		select {
-		case <-ctx.Done():
-			return nil, "", ctx.Err()
-		case <-time.After(time.Duration(attempt) * time.Second):
-		}
-	}
-
-	if doErr != nil {
-		return nil, "", fmt.Errorf("ошибка сети при запросе страницы %d: %w", page, doErr)
-	}
-	if !requestSuccess {
-		return nil, "", fmt.Errorf("превышено количество попыток запроса для страницы %d", page)
-	}
-
-	next := parseNextLink(resp.Header.Get("Link"))
-
-	var pandaMatches []pandaMatch
-	err = json.NewDecoder(resp.Body).Decode(&pandaMatches)
-	resp.Body.Close()
-
-	if err != nil {
-		return nil, "", fmt.Errorf("ошибка парсинга страницы %d: %w", page, err)
-	}
-	return pandaMatches, next, nil
-}
-
 // parseNextLink достает URL rel="next" из Link-заголовка вида
 // `<url1>; rel="last", <url2>; rel="next"`. Нет линка — пустая строка.
 func parseNextLink(header string) string {
-	for _, part := range strings.Split(header, ",") {
-		segments := strings.SplitN(strings.TrimSpace(part), ";", 2)
-		if len(segments) != 2 {
-			continue
-		}
-		if strings.TrimSpace(segments[1]) != `rel="next"` {
-			continue
-		}
-		u := strings.TrimSpace(segments[0])
-		u = strings.TrimPrefix(u, "<")
-		u = strings.TrimSuffix(u, ">")
-		return strings.TrimSpace(u)
+	m := nextLink.FindStringSubmatch(header)
+	if m == nil {
+		return ""
 	}
-	return ""
+	return m[1]
 }
+
+var nextLink = regexp.MustCompile(`<([^>]+)>\s*;\s*rel="next"`)

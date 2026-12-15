@@ -63,7 +63,7 @@ func TestPollerReconcilesMissingUpcoming(t *testing.T) {
 			old := domain.Match{ID: 1789260, TeamA: "A", TeamB: "B", TeamAID: 1, TeamBID: 2,
 				Time: time.Now().Add(3 * time.Minute), Status: "not_started", IsPlayoff: true,
 				TournamentID: 7, Tournament: "Tournament", TournamentEndAt: time.Now().Add(24 * time.Hour)}
-			if _, err := st.ProcessMatch(old); err != nil {
+			if _, err := st.ProcessMatch(t.Context(), old); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.SubscribeTournament(1, 7); err != nil {

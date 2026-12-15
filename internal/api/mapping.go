@@ -55,17 +55,6 @@ func mapPandaMatch(pm pandaMatch) (domain.Match, bool) {
 	return m, true
 }
 
-// mapPandaMatches маппит страницу, молча пропуская непоказуемое.
-func mapPandaMatches(pandaMatches []pandaMatch) []domain.Match {
-	var out []domain.Match
-	for _, pm := range pandaMatches {
-		if m, ok := mapPandaMatch(pm); ok {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 // mapPandaTournament собирает название турнира для ссылки на HLTV:
 // "ESL Pro League Season 24 2026". Год отсекает прошлые розыгрыши.
 // Пустые части пропускаются, совсем пусто — пустая строка.
@@ -107,6 +96,12 @@ func mapPandaTeams(opponents []pandaOpponent) (teamA, teamB string, teamAID, tea
 	}
 	if len(opponents) > 1 {
 		teamB, teamBID = opponents[1].Opponent.Name, opponents[1].Opponent.ID
+	}
+	if teamAID == 0 || strings.TrimSpace(teamA) == "" {
+		teamA = "TBD"
+	}
+	if teamBID == 0 || strings.TrimSpace(teamB) == "" {
+		teamB = "TBD"
 	}
 	if teamAID == 0 && teamBID == 0 {
 		return "", "", 0, 0, false

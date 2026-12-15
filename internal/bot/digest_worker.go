@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"cs2bot/internal/message"
 	"log/slog"
 	"time"
 )
@@ -15,7 +16,8 @@ func (b *Bot) StartDailyDigest(ctx context.Context) {
 		case <-ctx.Done():
 			slog.Info("Воркер дайджеста завершил работу")
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			b.expireInputs(now)
 			b.runDigestCycle(ctx)
 		}
 	}
@@ -67,6 +69,7 @@ func (b *Bot) processDigestUser(ctx context.Context, userID int64, utcOffset int
 	hasTournaments, err := b.storage.HasTournamentSubscriptions(userID)
 	if err != nil {
 		slog.Error("Ошибка проверки подписок на турниры", slog.Int64("user_id", userID), slog.Any("error", err))
+		return false
 	}
 	live, upcoming, err := b.storage.GetScheduleMatches(userID, until.Unix(), hasTournaments)
 	if err != nil {
@@ -85,10 +88,14 @@ func (b *Bot) processDigestUser(ctx context.Context, userID int64, utcOffset int
 		return false
 	}
 
-	subs, _ := b.storage.GetUserSubscriptions(userID)
-	text := formatMatchesMessage(
+	subs, err := b.storage.GetUserSubscriptions(userID)
+	if err != nil {
+		slog.Error("Подписки для дайджеста", "user_id", userID, "error", err)
+		return false
+	}
+	text := message.Schedule(
 		"⏰ <b>Дайджест на 24 часа:</b>",
-		live, upcoming, subs, utcOffset, b.maxStreams,
+		live, upcoming, subs, utcOffset,
 	)
 	ok, dropped := b.enqueueToUser(ctx, userID, text)
 	if !ok || dropped > 0 {

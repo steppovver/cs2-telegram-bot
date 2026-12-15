@@ -36,7 +36,7 @@ func TestMatchTournamentColumn(t *testing.T) {
 	}
 
 	put := func(id int, status string, beginAt time.Time) {
-		_, err := s.ProcessMatch(domain.Match{
+		_, err := s.ProcessMatch(t.Context(), domain.Match{
 			ID: id, TeamA: "Team Falcons", TeamB: "TYLOO",
 			TeamAID: 130564, TeamBID: 3248,
 			Time: beginAt, Status: status,
@@ -190,7 +190,7 @@ func TestCleanStaleRunningMatchesChunks(t *testing.T) {
 		}
 	}
 
-	s.CleanStaleRunningMatches(api)
+	s.CleanStaleRunningMatches(t.Context(), api)
 
 	rows, err := s.db.Query(`SELECT id, status FROM matches`)
 	if err != nil {
@@ -216,7 +216,7 @@ func TestCleanStaleRunningMatchesChunks(t *testing.T) {
 	}
 
 	// Пустой ответ API — все running уходят в post_match.
-	s.CleanStaleRunningMatches(map[int]bool{})
+	s.CleanStaleRunningMatches(t.Context(), map[int]bool{})
 	var running int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM matches WHERE status = 'running'`).Scan(&running); err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestConcurrentWrites(t *testing.T) {
 					Time: now, Status: "not_started",
 					Tournament: "T", TournamentID: 7, TournamentBeginAt: now,
 				}
-				if _, err := s.ProcessMatch(m); err != nil {
+				if _, err := s.ProcessMatch(t.Context(), m); err != nil {
 					errs <- fmt.Errorf("ProcessMatch worker %d: %w", w, err)
 					return
 				}
@@ -267,7 +267,7 @@ func TestHLTVColumns(t *testing.T) {
 	now := time.Now()
 
 	put := func(id int, a, b string, beginAt time.Time) {
-		_, err := s.ProcessMatch(domain.Match{
+		_, err := s.ProcessMatch(t.Context(), domain.Match{
 			ID: id, TeamA: a, TeamB: b, TeamAID: 1, TeamBID: 2, Time: beginAt, Status: "not_started",
 			Tournament: "ESL Pro League", TournamentID: 7,
 		})
@@ -345,7 +345,7 @@ func TestGetScheduleMatchesUntil(t *testing.T) {
 		t.Fatal(err)
 	}
 	put := func(id int, status string, beginAt time.Time) {
-		_, err := s.ProcessMatch(domain.Match{
+		_, err := s.ProcessMatch(t.Context(), domain.Match{
 			ID: id, TeamA: "G2", TeamB: "NAVI", TeamAID: 1, TeamBID: 2,
 			Time: beginAt, Status: status,
 			Tournament: "EPL", TournamentID: 7,
@@ -405,7 +405,7 @@ func TestGetUpcomingMatchesForReconciliation(t *testing.T) {
 		if i == 6 {
 			begin = time.Now().Add(-time.Hour)
 		}
-		if _, err := s.ProcessMatch(domain.Match{
+		if _, err := s.ProcessMatch(t.Context(), domain.Match{
 			ID: i + 1, TeamA: "A", TeamB: "B", TeamAID: 10, TeamBID: 20, Time: begin, Status: status,
 		}); err != nil {
 			t.Fatal(err)
@@ -434,7 +434,7 @@ func TestGetHLTVURLsEmptyAndChunked(t *testing.T) {
 	}
 
 	// Больше одного чанка (500 id) читается без ошибок.
-	if _, err := s.ProcessMatch(domain.Match{
+	if _, err := s.ProcessMatch(t.Context(), domain.Match{
 		ID: 700, TeamA: "A", TeamB: "B", TeamAID: 1, TeamBID: 2, Time: time.Now().Add(time.Hour), Status: "not_started",
 	}); err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-package bot
+package message
 
 import (
 	"fmt"
@@ -44,8 +44,8 @@ func TestFormatMatchesMessage(t *testing.T) {
 		TournamentBeginAt: time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC),
 	}}
 
-	body := formatMatchesMessage("", live, upcoming, subs, 3, 3)
-	withHeader := formatMatchesMessage("⏰ <b>Матчи ваших команд на 24 часа:</b>", live, upcoming, subs, 3, 3)
+	body := Schedule("", live, upcoming, subs, 3)
+	withHeader := Schedule("⏰ <b>Матчи ваших команд на 24 часа:</b>", live, upcoming, subs, 3)
 
 	if !strings.HasPrefix(withHeader, "⏰ <b>Матчи ваших команд на 24 часа:</b>\n\n") {
 		t.Fatalf("нет заголовка: %q", withHeader[:min(80, len(withHeader))])
@@ -63,11 +63,11 @@ func TestFormatMatchesMessage(t *testing.T) {
 		t.Error("ожидали суффикс BO3 у предстоящего")
 	}
 
-	noLive := formatMatchesMessage("", nil, upcoming, subs, 3, 3)
+	noLive := Schedule("", nil, upcoming, subs, 3)
 	if strings.Contains(noLive, "Сейчас играют") {
 		t.Error("live-блок не должен появляться без live-матчей")
 	}
-	onlyLive := formatMatchesMessage("", live, nil, subs, 3, 3)
+	onlyLive := Schedule("", live, nil, subs, 3)
 	if strings.Contains(onlyLive, "📅 <b>Матчи:</b>") {
 		t.Error("блок предстоящих не должен появляться без upcoming")
 	}
@@ -81,7 +81,7 @@ func TestFormatMatchesMessageHighlightsSubs(t *testing.T) {
 		Tournament: "EPL", TournamentID: 7,
 		TournamentBeginAt: time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC),
 	}}
-	got := formatMatchesMessage("", nil, upcoming, subs, 3, 3)
+	got := Schedule("", nil, upcoming, subs, 3)
 	t.Logf("out=%q", got)
 	if !strings.Contains(got, "<b>G2</b>") {
 		t.Fatalf("ожидали жирный G2, got %q", got)
@@ -105,7 +105,7 @@ func TestFormatMatchesMessageStarsFavorite(t *testing.T) {
 		Tournament: "EPL", TournamentID: 7,
 		TournamentBeginAt: time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC),
 	}}
-	got := formatMatchesMessage("", nil, upcoming, subs, 3, 3)
+	got := Schedule("", nil, upcoming, subs, 3)
 	if !strings.Contains(got, "<u><b>G2</b></u>") {
 		t.Fatalf("ожидали подчёркнутый жирный G2, got %q", got)
 	}

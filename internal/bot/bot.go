@@ -7,49 +7,10 @@ import (
 
 	"cs2bot/internal/config"
 	"cs2bot/internal/domain"
-	"cs2bot/internal/hltv"
-	"cs2bot/internal/youtube"
+	"cs2bot/internal/storage"
 
 	"gopkg.in/telebot.v3"
 )
-
-type Storage interface {
-	GetUserSubscriptions(userID int64) ([]domain.TeamInfo, error)
-	GetSubscribedTeamIDs() ([]string, error)
-	GetScheduleMatches(userID int64, untilUnix int64, withTournaments bool) (live, upcoming []domain.Match, err error)
-	GetScoreMatches(userID int64, withTournaments bool) ([]domain.Match, error)
-	GetMatchesForReminder() ([]domain.Match, error)
-	GetMatchFans(teamAID, teamBID int) ([]domain.MatchFan, error)
-	ProcessMatch(m domain.Match) (domain.MatchChange, error)
-	GetUpcomingMatches(ctx context.Context) ([]domain.Match, error)
-	DeleteMatch(ctx context.Context, id int) error
-	MarkMatchAsNotified(matchID int) error
-	CleanOldMatches()
-	CleanStaleRunningMatches(apiMatchIDs map[int]bool)
-	Subscribe(userID, teamID int64, teamName string, favorite bool) error
-	Unsubscribe(userID, teamID int64) error
-	RemoveUser(userID int64) error
-	GetStats() (domain.BotStats, error)
-	SearchTeams(query string) ([]domain.SearchedTeam, error)
-	GetTeamsByIDs(ids []int) ([]domain.TeamInfo, error)
-	GetDigestSettings(userID int64) (domain.DigestSettings, error)
-	SetDigestEnabled(userID int64, enabled bool) error
-	SetDigestHour(userID int64, hour int) error
-	GetUserOffset(userID int64) (int, error)
-	SetUserOffset(userID int64, offset int) error
-	GetUserOffsets(userIDs []int64) (map[int64]int, error)
-	GetDigestDueUsers(hourUTC int, slot string) ([]domain.DigestDueUser, error)
-	MarkDigestSent(userID int64, date string) error
-	GetHLTVURLs(matchIDs []int) (map[int]string, error)
-	FillStreamChannels(matches []domain.Match)
-	GetTournamentsForUser(userID int64) ([]domain.TournamentInfo, error)
-	SubscribeTournament(userID int64, tournamentID int) error
-	UnsubscribeTournament(userID int64, tournamentID int) error
-	HasTournamentSubscriptions(userID int64) (bool, error)
-	GetUsersByTournamentID(tournamentID int) ([]int64, error)
-	GetActiveSubscribedTournamentIDs() ([]string, error)
-	CleanFinishedTournaments()
-}
 
 type PandaClient interface {
 	FetchMatchByID(ctx context.Context, id int) (*domain.Match, error)
@@ -74,8 +35,10 @@ var (
 )
 
 type Bot struct {
+	handlers [8]chan func()
+
 	telebot      *telebot.Bot
-	storage      Storage
+	storage      *storage.Storage
 	panda        PandaClient
 	defaultTeams []domain.TeamInfo
 
@@ -88,15 +51,10 @@ type Bot struct {
 	btnTournaments telebot.Btn
 	btnDigest      telebot.Btn
 
-	awaitingHour   map[int64]bool
-	awaitingHourMu sync.Mutex
-
-	awaitingTZ   map[int64]bool
-	awaitingTZMu sync.Mutex
+	inputMu sync.Mutex
+	inputs  map[int64]digestInput
 
 	digestHours []int
-
-	maxStreams int
 
 	// apiWarnMu защищает гистерезис запаса лимита и уведомление админам.
 	apiWarnMu         sync.Mutex
@@ -112,15 +70,9 @@ type Bot struct {
 	pollPaceRestricted bool
 
 	admins map[int64]bool
-
-	// hltvResolver — воркер точных ссылок HLTV; nil = выключен.
-	hltvResolver *hltv.Resolver
-
-	// youtubeResolver — воркер имен YouTube-каналов через oEmbed; nil = выключен.
-	youtubeResolver *youtube.Resolver
 }
 
-func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInfo, digestPresetHours []int, adminIDs []int64, maxStreams int) *Bot {
+func New(b *telebot.Bot, s *storage.Storage, p PandaClient, defaultTeams []domain.TeamInfo, digestPresetHours []int, adminIDs []int64) *Bot {
 	menu := &telebot.ReplyMarkup{ResizeKeyboard: true, IsPersistent: true}
 	admins := make(map[int64]bool, len(adminIDs))
 	for _, id := range adminIDs {
@@ -132,10 +84,8 @@ func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInf
 		panda:          p,
 		defaultTeams:   defaultTeams,
 		digestHours:    config.NormalizeDigestHours(digestPresetHours),
-		maxStreams:     config.NormalizeMaxStreams(maxStreams),
 		admins:         admins,
-		awaitingHour:   make(map[int64]bool),
-		awaitingTZ:     make(map[int64]bool),
+		inputs:         make(map[int64]digestInput),
 		broadcastCh:    make(chan BroadcastTask, 10000),
 		mainMenu:       menu,
 		btnSchedule:    menu.Text("📅 Узнать расписание"),
@@ -156,7 +106,22 @@ func New(b *telebot.Bot, s Storage, p PandaClient, defaultTeams []domain.TeamInf
 }
 
 func (b *Bot) RegisterHandlers() {
-	b.telebot.Use(b.loggingMiddleware)
+	// Синхронный telebot передаёт работу ограниченному числу обработчиков.
+	// Один отправитель всегда попадает к одному работнику, в порядке приёма.
+	b.telebot.Use(func(next telebot.HandlerFunc) telebot.HandlerFunc {
+		return func(c telebot.Context) error {
+			var id uint64
+			if sender := c.Sender(); sender != nil {
+				id = uint64(sender.ID)
+			}
+			b.handlers[id%uint64(len(b.handlers))] <- func() {
+				if err := next(c); err != nil {
+					b.telebot.OnError(err, c)
+				}
+			}
+			return nil
+		}
+	}, b.loggingMiddleware)
 
 	b.telebot.Handle("/start", b.handleStart)
 	b.telebot.Handle("/version", b.handleVersion)
@@ -180,7 +145,21 @@ func (b *Bot) isAdmin(userID int64) bool {
 }
 
 func (b *Bot) Start() {
+	var wg sync.WaitGroup
+	for i := range b.handlers {
+		jobs := make(chan func())
+		b.handlers[i] = jobs
+		wg.Go(func() {
+			for handle := range jobs {
+				handle()
+			}
+		})
+	}
 	b.telebot.Start()
+	for _, jobs := range b.handlers {
+		close(jobs)
+	}
+	wg.Wait()
 }
 
 func (b *Bot) Stop() {

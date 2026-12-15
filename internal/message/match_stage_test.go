@@ -1,4 +1,4 @@
-package bot
+package message
 
 import (
 	"strings"
@@ -47,7 +47,7 @@ func TestMatchStageRendering(t *testing.T) {
 			if !strings.HasPrefix(card, want) {
 				t.Errorf("карточка: %q, want prefix %q", card, want)
 			}
-			schedule := formatMatchesMessage("", nil, []domain.Match{m}, nil, 3, 0)
+			schedule := Schedule("", nil, []domain.Match{m}, nil, 3)
 			if !strings.Contains(schedule, " | "+want) {
 				t.Errorf("расписание: %q, want match %q", schedule, want)
 			}

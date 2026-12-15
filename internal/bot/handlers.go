@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cs2bot/internal/message"
 	"fmt"
 	"html"
 	"log/slog"
@@ -18,9 +19,9 @@ func (b *Bot) loggingMiddleware(next telebot.HandlerFunc) telebot.HandlerFunc {
 		start := time.Now()
 		action := "message"
 		if c.Callback() != nil {
-			action = "callback: " + c.Callback().Data
+			action = "callback"
 		} else if c.Message() != nil {
-			action = "text: " + c.Message().Text
+			action = "text"
 		}
 
 		err := next(c)
@@ -144,19 +145,19 @@ func (b *Bot) buildScheduleView(userID int64) (string, error) {
 		}
 		return "Для ваших команд в ближайшее время игр не найдено.", nil
 	}
-	utcOffset, _ := b.storage.GetUserOffset(userID)
-	return formatMatchesMessage("", live, upcoming, subs, utcOffset, b.maxStreams), nil
+	utcOffset, err := b.storage.GetUserOffset(userID)
+	if err != nil {
+		return "", fmt.Errorf("часовой пояс: %w", err)
+	}
+	return message.Schedule("", live, upcoming, subs, utcOffset), nil
 }
 
 func (b *Bot) handleTextSearch(c telebot.Context) error {
-	if b.consumeTZInput(c) {
-		return nil
-	}
-	if b.consumeHourInput(c) {
-		return nil
-	}
 	if c.Message() == nil || c.Sender() == nil {
 		return nil
+	}
+	if kind := b.pendingInput(c.Sender().ID); kind != inputNone {
+		return b.saveDigestInput(c, kind)
 	}
 	query := strings.TrimSpace(c.Message().Text)
 	if len([]rune(query)) < 2 {
@@ -164,14 +165,22 @@ func (b *Bot) handleTextSearch(c telebot.Context) error {
 	}
 
 	teams, err := b.storage.SearchTeams(query)
-	if err != nil || len(teams) == 0 {
+	if err != nil {
+		slog.Error("Поиск команд", "error", err)
+		return c.Send("Ошибка поиска команд.", b.mainMenu, telebot.NoPreview)
+	}
+	if len(teams) == 0 {
 		return c.Send("Команды не найдены.", b.mainMenu, telebot.NoPreview)
 	}
 
-	subs, _ := b.storage.GetUserSubscriptions(c.Sender().ID)
+	subs, err := b.storage.GetUserSubscriptions(c.Sender().ID)
+	if err != nil {
+		slog.Error("Подписки при поиске", "error", err)
+		return c.Send("Не удалось загрузить подписки.", b.mainMenu, telebot.NoPreview)
+	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("🔍 <b>Результаты поиска по \"%s\":</b>\n\n", html.EscapeString(query)))
+	sb.WriteString(fmt.Sprintf("🔍 <b>Результаты поиска по \"%s\":</b>\n\n", html.EscapeString(strings.Join(strings.Fields(query), " "))))
 
 	var teamsToDisplay []domain.TeamInfo
 	for _, t := range teams {
@@ -286,7 +295,7 @@ func (b *Bot) handleToggleSub(c telebot.Context) error {
 			markup.InlineKeyboard[i][j].Text = label
 		}
 	}
-	return c.Edit(c.Message().Text, markup, telebot.ModeHTML)
+	return c.Edit(markup)
 }
 
 func (b *Bot) buildTeamsKeyboard(actionPrefix string, teamsToDisplay []domain.TeamInfo, userSubs []domain.TeamInfo) *telebot.ReplyMarkup {
@@ -361,7 +370,7 @@ func parseTeamIDFromButton(btnData string) (int64, bool) {
 // Дополнительные opts (например, inline-меню) цепляются к последнему куску.
 func (b *Bot) sendChunked(c telebot.Context, text string, opts ...interface{}) error {
 	htmlMode := []interface{}{telebot.ModeHTML, telebot.NoPreview}
-	chunks := chunkLines(text, tgChunkLimit)
+	chunks := message.Chunks(text)
 	if len(chunks) == 1 {
 		return c.Send(chunks[0], append(htmlMode, opts...)...)
 	}

@@ -24,7 +24,7 @@ func TestStreamChannelsSharedAcrossMatches(t *testing.T) {
 
 	yt := "https://www.youtube.com/watch?v=Im3OHRzxkeg"
 	put := func(id, aID, bID int, a, b string) {
-		_, err := s.ProcessMatch(domain.Match{
+		_, err := s.ProcessMatch(t.Context(), domain.Match{
 			ID: id, TeamA: a, TeamB: b, TeamAID: aID, TeamBID: bID,
 			Time: now.Add(time.Hour), Status: "not_started",
 			Streams: []domain.MatchStream{{URL: yt, Official: true}},
@@ -70,7 +70,7 @@ func TestGetYouTubeVideosForResolve(t *testing.T) {
 	s := openTestStorage(t)
 	now := time.Now()
 
-	_, err := s.ProcessMatch(domain.Match{
+	_, err := s.ProcessMatch(t.Context(), domain.Match{
 		ID: 1, TeamA: "A", TeamB: "B", TeamAID: 1, TeamBID: 2,
 		Time: now.Add(time.Hour), Status: "not_started",
 		Streams: []domain.MatchStream{
@@ -152,7 +152,7 @@ func TestCleanOldStreamChannels(t *testing.T) {
 func TestGetMatchesForReminderFillsChannel(t *testing.T) {
 	s := openTestStorage(t)
 	now := time.Now()
-	_, err := s.ProcessMatch(domain.Match{
+	_, err := s.ProcessMatch(t.Context(), domain.Match{
 		ID: 7, TeamA: "A", TeamB: "B", TeamAID: 1, TeamBID: 2,
 		Time: now.Add(3 * time.Minute), Status: "not_started",
 		Streams: []domain.MatchStream{{URL: "https://www.youtube.com/watch?v=Im3OHRzxkeg"}},

@@ -62,7 +62,19 @@ func (s *Storage) SetUserOffset(userID int64, offset int) error {
 		return fmt.Errorf("сдвиг должен быть от %d до %+d", MinUTCOffset, MaxUTCOffset)
 	}
 	return s.withUser(userID, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO user_settings (user_id, utc_offset)
+		// Сохраняем локальный час, даже если пользователь ещё не включал дайджест.
+		var hour, oldOffset int
+		err := tx.QueryRow(`SELECT COALESCE(d.hour, ?), COALESCE(st.utc_offset, ?)
+FROM users u LEFT JOIN user_digest d ON d.user_id=u.id
+LEFT JOIN user_settings st ON st.user_id=u.id WHERE u.id=?`, defaultDigestHourUTC, DefaultUTCOffset, userID).Scan(&hour, &oldOffset)
+		if err != nil {
+			return fmt.Errorf("чтение времени дайджеста: %w", err)
+		}
+		hour = ((hour+NormalizeUTCOffset(oldOffset)-offset)%24 + 24) % 24
+		if err := saveDigestHour(tx, userID, hour); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO user_settings (user_id, utc_offset)
 			VALUES (?, ?)
 			ON CONFLICT(user_id) DO UPDATE SET utc_offset = excluded.utc_offset`,
 			userID, offset)
@@ -103,19 +115,15 @@ func (s *Storage) GetUserOffsets(userIDs []int64) (map[int64]int, error) {
 }
 
 func (s *Storage) GetDigestSettings(userID int64) (domain.DigestSettings, error) {
-	// HourUTC отдаем как есть из БД, конвертация в wall-time — задача bot-слоя.
-	var enabled int
-	var hourUTC int
-	err := s.db.QueryRow(`SELECT enabled, hour FROM user_digest WHERE user_id = ?`, userID).Scan(&enabled, &hourUTC)
-	if err == sql.ErrNoRows {
-		off, _ := s.GetUserOffset(userID)
-		return domain.DigestSettings{Enabled: false, HourUTC: defaultDigestHourUTC, UtcOffset: off}, nil
-	}
+	var settings domain.DigestSettings
+	err := s.db.QueryRow(`SELECT COALESCE(d.enabled,0),COALESCE(d.hour,?),COALESCE(st.utc_offset,?)
+FROM (SELECT ? AS id) u LEFT JOIN user_digest d ON d.user_id=u.id
+LEFT JOIN user_settings st ON st.user_id=u.id`, defaultDigestHourUTC, DefaultUTCOffset, userID).Scan(&settings.Enabled, &settings.HourUTC, &settings.UtcOffset)
 	if err != nil {
-		return domain.DigestSettings{}, err
+		return settings, fmt.Errorf("настройки дайджеста: %w", err)
 	}
-	off, _ := s.GetUserOffset(userID)
-	return domain.DigestSettings{Enabled: enabled != 0, HourUTC: hourUTC, UtcOffset: off}, nil
+	settings.UtcOffset = NormalizeUTCOffset(settings.UtcOffset)
+	return settings, nil
 }
 
 func (s *Storage) SetDigestEnabled(userID int64, enabled bool) error {
@@ -138,12 +146,17 @@ func (s *Storage) SetDigestHour(userID int64, hourUTC int) error {
 		return fmt.Errorf("час должен быть от %d до %d", minDigestHour, maxDigestHour)
 	}
 	return s.withUser(userID, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO user_digest (user_id, enabled, hour)
-			VALUES (?, ?, ?)
-			ON CONFLICT(user_id) DO UPDATE SET hour = excluded.hour`,
-			userID, 0, hourUTC)
-		return err
+		return saveDigestHour(tx, userID, hourUTC)
 	})
+}
+
+func saveDigestHour(tx *sql.Tx, userID int64, hourUTC int) error {
+	_, err := tx.Exec(`INSERT INTO user_digest (user_id, enabled, hour)
+VALUES (?, 0, ?) ON CONFLICT(user_id) DO UPDATE SET hour=excluded.hour`, userID, hourUTC)
+	if err != nil {
+		return fmt.Errorf("сохранение часа дайджеста: %w", err)
+	}
+	return nil
 }
 
 func (s *Storage) GetDigestDueUsers(hourUTC int, slot string) ([]domain.DigestDueUser, error) {
